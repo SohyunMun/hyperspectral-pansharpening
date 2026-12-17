@@ -9,6 +9,10 @@
 - Stage 3은 `python train_v4.py --config configs/config_HIST_v4.json --resume STAGE2_CHECKPOINT --finetune --data-dir DATA_DIR`를 사용한다. 로컬 v4 구현은 이전 best PSNR을 기준점으로 유지한다. Chikusei 서버 로그에는 best PSNR을 0으로 초기화한 동작이 남아 있다.
 - 동일 모델을 재개할 때는 `--resume`만 사용한다. `--output-dir`로 결과 경로를 지정할 수 있다. 전체 학습 경로는 CUDA가 필요하다.
 
+일반 체크포인트는 모델, optimizer, scheduler 상태를 저장하고 동일한 StepLR·ReduceLROnPlateau 상태를 복원한다. scheduler 정보가 없는 과거 체크포인트는 epoch에서 StepLR 학습률을 계산한다. 과거 ReduceLROnPlateau 체크포인트는 검증 손실 이력이 없으므로 스케줄러가 새 상태로 시작한다. 작은 CPU 모델의 저장·재개 결과는 연속 학습 결과와 일치하도록 회귀 검증했다. 이는 전체 HyperTransformer 학습의 재현 검증은 아니다.
+
+SWA는 이력 전체를 재개할 수 있는 형식으로 저장되지 않는다. SWA 체크포인트에는 평균된 모델 파라미터와 best PSNR만 있고 평균 누적 수, SWA scheduler 상태는 없다. 학습 재개 경로도 base 체크포인트에서 새 `AveragedModel`을 초기화하므로 중단 시점까지 누적된 SWA 평균을 그대로 이어서 복원하지 못한다. 기존 실험에서 Chikusei SWA 검증은 BN 갱신 중 PAN 입력 누락으로 실패했으며, SWA 성능 개선을 확인하지 못했다.
+
 VGG RGB 입력은 `[0:G]`, `[B:R]`, `[G:C]`의 밴드 평균이다. `B >= R`이면 두 번째 평균이 NaN이 된다. 학습 경로의 범위·밴드 수 검증이 이를 거부한다. NaN·Inf 손실은 epoch와 batch를 포함한 예외로 보고하며, 참조 최대값이 0인 normalized L1 밴드에서는 원래 스케일을 사용한다.
 
 ## Botswana 2단계 v2 → v3

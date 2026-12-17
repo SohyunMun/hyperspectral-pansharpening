@@ -88,9 +88,9 @@ def set_backbone_grad(model, requires_grad: bool):
             else:
                 frozen += 1
     if requires_grad:
-        print(f"  ✓ backbone 동결 해제: {unfrozen}개 파라미터 학습 재개")
+        print(f"  [OK] backbone 동결 해제: {unfrozen}개 파라미터 학습 재개")
     else:
-        print(f"  ✓ backbone 동결: {frozen}개 파라미터 고정 (MHFSA만 학습)")
+        print(f"  [OK] backbone 동결: {frozen}개 파라미터 고정 (MHFSA만 학습)")
 
 
 def count_trainable(model):
@@ -115,7 +115,7 @@ def save_checkpoint(epoch, model, optimizer, scheduler, best_psnr, is_best, path
     if is_best:
         best_path = os.path.join(path, 'best_model.pth')
         torch.save(ckpt, best_path)
-        print(f"  ✓ Best model 저장 (PSNR: {best_psnr:.4f} dB) → {best_path}")
+        print(f"  [OK] Best model 저장 (PSNR: {best_psnr:.4f} dB) -> {best_path}")
 
 
 # ──────────────────────────────────────────────
@@ -287,7 +287,7 @@ if __name__ == '__main__':
     parser.add_argument('-c', '--config',  default='configs/config_HIST_v3.json', type=str)
     parser.add_argument('-r', '--resume',  default=None, type=str)
     parser.add_argument('--reset_epoch', action='store_true',
-                        help='Stage1→Stage2 전환 시 epoch 카운터를 1로 리셋')
+                        help='Stage1->Stage2 전환 시 epoch 카운터를 1로 리셋')
     parser.add_argument("--data-dir", help="train.txt / val.txt가 있는 데이터 경로")
     parser.add_argument("--output-dir", help="기본 Experiments 경로 대신 사용할 실행 경로")
     args = parser.parse_args()
@@ -343,7 +343,7 @@ if __name__ == '__main__':
             args.resume, model, optimizer, scheduler, config, reset_epoch=args.reset_epoch
         )
         if args.reset_epoch:
-            print(f"  --reset_epoch 적용: epoch → 1, best_psnr → 0.0")
+            print(f"  --reset_epoch 적용: epoch -> 1, best_psnr -> 0.0")
             start_epoch = 1
             best_psnr   = 0.0
 
@@ -425,7 +425,7 @@ if __name__ == '__main__':
         # ★ [변경 2] freeze_backbone_epochs 도달 시 backbone 해제
         if FREEZE_EPOCHS > 0 and epoch == FREEZE_EPOCHS + 1:
             print(f"\n{'='*65}")
-            print(f"  Epoch {epoch}: backbone 동결 해제 → 전체 파라미터 학습")
+            print(f"  Epoch {epoch}: backbone 동결 해제 -> 전체 파라미터 학습")
             set_backbone_grad(model, True)
             print(f"  학습 파라미터 수: {count_trainable(model):,}개 (전체)")
             print(f"{'='*65}")
@@ -461,7 +461,7 @@ if __name__ == '__main__':
                 scheduler.step(metrics["psnr"])
                 new_lr = optimizer.param_groups[0]['lr']
                 if new_lr < prev_lr:
-                    print(f"  ReduceLROnPlateau: LR {prev_lr:.2e} → {new_lr:.2e}")
+                    print(f"  ReduceLROnPlateau: LR {prev_lr:.2e} -> {new_lr:.2e}")
 
             is_best = metrics["psnr"] > best_psnr
             if is_best:

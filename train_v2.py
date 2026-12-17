@@ -91,7 +91,7 @@ def save_checkpoint(epoch, model, optimizer, scheduler, best_psnr, is_best, path
     if is_best:
         best_path = os.path.join(path, 'best_model.pth')
         torch.save(ckpt, best_path)
-        print(f"  ✓ Best model 저장 (PSNR: {best_psnr:.4f} dB) → {best_path}")
+        print(f"  [OK] Best model 저장 (PSNR: {best_psnr:.4f} dB) -> {best_path}")
 
 
 # ──────────────────────────────────────────────
@@ -100,9 +100,9 @@ def save_checkpoint(epoch, model, optimizer, scheduler, best_psnr, is_best, path
 
 def load_checkpoint(resume_path, model, optimizer, scheduler, config, reset_epoch=False):
     """
-    checkpoint_latest.pth  → epoch 카운터 포함 완전 재개
-    best_model.pth (Stage1) → 가중치만 이어받고 epoch 리셋
-    reset_epoch=True 시 optimizer state 로드를 건너뜀 (Stage1→Stage2 전환)
+    checkpoint_latest.pth  -> epoch 카운터 포함 완전 재개
+    best_model.pth (Stage1) -> 가중치만 이어받고 epoch 리셋
+    reset_epoch=True 시 optimizer state 로드를 건너뜀 (Stage1->Stage2 전환)
     """
     print(f"\n체크포인트 로드: {resume_path}")
     raw = read_checkpoint(resume_path)
@@ -273,7 +273,7 @@ if __name__ == '__main__':
     parser.add_argument('-r', '--resume',  default=None, type=str,
                         help='재개할 .pth 경로 (checkpoint_latest.pth 또는 best_model.pth)')
     parser.add_argument('--reset_epoch', action='store_true',
-                        help='Stage1→Stage2 전환 시 epoch 카운터를 1로 리셋 (가중치는 유지)')
+                        help='Stage1->Stage2 전환 시 epoch 카운터를 1로 리셋 (가중치는 유지)')
     parser.add_argument("--data-dir", help="train.txt / val.txt가 있는 데이터 경로")
     parser.add_argument("--output-dir", help="기본 Experiments 경로 대신 사용할 실행 경로")
     args = parser.parse_args()
@@ -319,7 +319,7 @@ if __name__ == '__main__':
         start_epoch, best_psnr = load_checkpoint(args.resume, model, optimizer, scheduler, config,
                                                   reset_epoch=args.reset_epoch)
         if args.reset_epoch:
-            print(f"  --reset_epoch 적용: epoch {start_epoch} → 1, best_psnr → 0.0")
+            print(f"  --reset_epoch 적용: epoch {start_epoch} -> 1, best_psnr -> 0.0")
             start_epoch = 1
             best_psnr   = 0.0
     else:

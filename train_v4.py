@@ -3,7 +3,7 @@ HyperTransformer 통합 학습 스크립트 v4  (Stage 3 Fine-tuning)
 변경 사항 (v3 대비):
   - --finetune 플래그: epoch 리셋 + best_psnr 유지 (Stage3 진입용)
   - SWA (Stochastic Weight Averaging): swa_start epoch부터 weight 평균 누적,
-    학습 완료 후 BN 통계 갱신 및 최종 검증 → best_model_swa.pth 저장
+    학습 완료 후 BN 통계 갱신 및 최종 검증 -> best_model_swa.pth 저장
   - iter_size 증가(config): effective batch size 확대
 
 사용법:
@@ -139,7 +139,7 @@ def save_checkpoint(epoch, model, optimizer, scheduler, best_psnr, is_best, path
     if is_best:
         best_path = os.path.join(path, 'best_model.pth')
         torch.save(ckpt, best_path)
-        print(f"  ✓ Best model 저장 (PSNR: {best_psnr:.4f} dB) → {best_path}")
+        print(f"  [OK] Best model 저장 (PSNR: {best_psnr:.4f} dB) -> {best_path}")
 
     # SWA 모델 중간 체크포인트 (module.state_dict로 내부 파라미터 저장)
     if swa_model is not None:
@@ -174,7 +174,7 @@ def load_checkpoint(resume_path, model, optimizer, scheduler, config,
 
     if finetune:
         # Stage 3 진입: epoch 리셋, best_psnr 유지, optimizer는 새로 시작
-        print(f"  --finetune: epoch → 1, best_psnr 유지 ({best_psnr:.4f}), optimizer 새로 시작")
+        print(f"  --finetune: epoch -> 1, best_psnr 유지 ({best_psnr:.4f}), optimizer 새로 시작")
         start_epoch = 1
         # best_psnr은 이전 stage best를 그대로 유지 (이 값을 넘어야 저장)
     elif reset_epoch:
@@ -324,7 +324,7 @@ if __name__ == '__main__':
     parser.add_argument('-c', '--config',  default='configs/config_HIST_v4.json', type=str)
     parser.add_argument('-r', '--resume',  default=None, type=str)
     parser.add_argument('--reset_epoch', action='store_true',
-                        help='Stage1→Stage2 전환: epoch=1, best_psnr=0')
+                        help='Stage1->Stage2 전환: epoch=1, best_psnr=0')
     parser.add_argument('--finetune', action='store_true',
                         help='Stage3 진입: epoch=1, best_psnr 유지, optimizer 새로 시작')
     parser.add_argument("--data-dir", help="train.txt / val.txt가 있는 데이터 경로")
@@ -469,7 +469,7 @@ if __name__ == '__main__':
 
         if FREEZE_EPOCHS > 0 and epoch == FREEZE_EPOCHS + 1:
             print(f"\n{'='*65}")
-            print(f"  Epoch {epoch}: backbone 동결 해제 → 전체 파라미터 학습")
+            print(f"  Epoch {epoch}: backbone 동결 해제 -> 전체 파라미터 학습")
             set_backbone_grad(model, True)
             print(f"  학습 파라미터 수: {count_trainable(model):,}개")
             print(f"{'='*65}")
@@ -511,7 +511,7 @@ if __name__ == '__main__':
                 scheduler.step(metrics["psnr"])
                 new_lr = optimizer.param_groups[0]['lr']
                 if new_lr < prev_lr:
-                    print(f"  ReduceLROnPlateau: LR {prev_lr:.2e} → {new_lr:.2e}")
+                    print(f"  ReduceLROnPlateau: LR {prev_lr:.2e} -> {new_lr:.2e}")
 
             is_best = metrics["psnr"] > best_psnr
             if is_best:
@@ -564,14 +564,14 @@ if __name__ == '__main__':
             'best_psnr':        swa_psnr,
         }
         torch.save(swa_ckpt, swa_path)
-        print(f"  SWA 모델 저장 → {swa_path}")
+        print(f"  SWA 모델 저장 -> {swa_path}")
 
         if swa_psnr > best_psnr:
             best_psnr = swa_psnr
             with open(os.path.join(PATH, "best_metrics.json"), "w") as f:
                 json.dump(swa_metrics, f, indent=2)
             savemat(os.path.join(PATH, "final_prediction_swa.mat"), swa_pred_dic)
-            print(f"  ✓ SWA 모델이 base 모델을 능가 → best_metrics.json 갱신")
+            print(f"  [OK] SWA 모델이 base 모델을 능가 -> best_metrics.json 갱신")
         else:
             print(f"  Base 모델 PSNR({best_psnr:.4f}) ≥ SWA PSNR({swa_psnr:.4f})")
         print(f"{'='*65}")

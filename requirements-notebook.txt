@@ -1,0 +1,4 @@
+# Optional environment for validating and running the three analysis notebooks.
+ipykernel>=6.29,<8
+nbclient>=0.10,<0.12
+nbformat>=5.10,<6

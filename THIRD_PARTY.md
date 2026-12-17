@@ -7,4 +7,6 @@ HyperTransformer는 Wele Gedara Chaminda Bandara와 Vishal M. Patel의 CVPR 2022
 - 이번 정리에서는 VGG 특징 레이어 키를 유지하며 체크포인트 평가에서 사전학습 가중치 다운로드를 생략할 수 있도록 했다. Python 전처리, 설정·체크포인트 검사, 지표 집계, Notebook 및 CPU 테스트를 보완했다.
 - VGG19 가중치는 런타임의 Torchvision 제공물이다. Python 패키지와 데이터는 각각의 이용 조건을 따른다. [MIT License](LICENSE) · [데이터 이용 조건](data/README.md)
 
+`results/figures/chikusei_reconstruction.png`는 Naoto Yokoya와 Akira Iwasaki가 CC BY 3.0으로 배포한 Chikusei 자료에서 만든 그림이다. 사용한 패치는 `chikusei_0214`이며, 밴드 29·20·12를 RGB로 합성하고 참조 패치의 채널별 표시 범위로 정규화한 다음 비교 패널로 편집했다. 데이터 출처와 필요한 감사 문구는 [`data/README.md`](data/README.md)에 기록했다.
+
 Bandara, W. G. C. and Patel, V. M. *HyperTransformer: A Textural and Spectral Feature Fusion Transformer for Pansharpening*. IEEE/CVF Conference on Computer Vision and Pattern Recognition, 2022. DOI 10.1109/CVPR52688.2022.00181. [IEEE Xplore](https://ieeexplore.ieee.org/document/9880014)

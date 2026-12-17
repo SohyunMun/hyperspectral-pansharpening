@@ -1,4 +1,5 @@
 import csv
+import copy
 import math
 from pathlib import Path
 import tempfile
@@ -12,7 +13,8 @@ from preprocess import apply_blur_and_downsample, gaussian_kernel_2d, pan_weight
 from preprocess import patch_coordinates, prepare_data
 from tools.summarize_experiment_metrics import collect_rows
 from train import set_backbone_grad
-from utils.checkpoints import apply_checkpoint, read_checkpoint
+from utils.checkpoints import apply_checkpoint, load_for_training, read_checkpoint
+from utils.checkpoints import restore_training_state
 from utils.metrics import evaluate_pair, legacy_ergas
 from utils.model_validation import small_forward
 from utils.patch_sampling import spatial_overlap
@@ -109,6 +111,122 @@ class ModelTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_config(path)
 
+
+class CheckpointResumeTests(unittest.TestCase):
+    @staticmethod
+    def _step(model, optimizer, scheduler, scheduler_kind, step_index):
+        inputs = torch.tensor([[0.2, -0.4, 0.7], [0.8, 0.1, -0.3]])
+        target = torch.tensor([[0.5, -0.2], [0.1, 0.9]])
+        optimizer.zero_grad(set_to_none=True)
+        loss = torch.nn.functional.mse_loss(model(inputs), target)
+        loss.backward()
+        optimizer.step()
+        if scheduler_kind == "plateau":
+            scheduler.step(1.0 if step_index < 2 else 1.1)
+        else:
+            scheduler.step()
+
+    def _verify_resume_equivalence(self, scheduler_kind):
+        torch.manual_seed(23)
+        uninterrupted = torch.nn.Linear(3, 2)
+        optimizer = torch.optim.Adam(uninterrupted.parameters(), lr=0.01)
+        if scheduler_kind == "step":
+            scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=2, gamma=0.5)
+        else:
+            scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+                optimizer, mode="min", factor=0.5, patience=0
+            )
+
+        for index in range(2):
+            self._step(uninterrupted, optimizer, scheduler, scheduler_kind, index)
+        payload = {
+            "model_state_dict": copy.deepcopy(uninterrupted.state_dict()),
+            "optimizer_state_dict": copy.deepcopy(optimizer.state_dict()),
+            "scheduler_state_dict": copy.deepcopy(scheduler.state_dict()),
+            "epoch": 2,
+        }
+        with tempfile.TemporaryDirectory() as temporary:
+            checkpoint_path = Path(temporary) / "resume.pth"
+            torch.save(payload, checkpoint_path)
+            checkpoint = read_checkpoint(checkpoint_path)
+        for index in range(2, 4):
+            self._step(uninterrupted, optimizer, scheduler, scheduler_kind, index)
+
+        resumed = torch.nn.Linear(3, 2)
+        resumed.load_state_dict(checkpoint["model_state_dict"])
+        resumed_optimizer = torch.optim.Adam(resumed.parameters(), lr=0.01)
+        if scheduler_kind == "step":
+            resumed_scheduler = torch.optim.lr_scheduler.StepLR(
+                resumed_optimizer, step_size=2, gamma=0.5
+            )
+        else:
+            resumed_scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+                resumed_optimizer, mode="min", factor=0.5, patience=0
+            )
+        restore_training_state(checkpoint, resumed_optimizer, resumed_scheduler, epoch=2)
+        for index in range(2, 4):
+            self._step(resumed, resumed_optimizer, resumed_scheduler, scheduler_kind, index)
+
+        for key, value in uninterrupted.state_dict().items():
+            torch.testing.assert_close(value, resumed.state_dict()[key], rtol=0, atol=0)
+        self.assertEqual(scheduler.state_dict(), resumed_scheduler.state_dict())
+        self.assertEqual(optimizer.param_groups[0]["lr"], resumed_optimizer.param_groups[0]["lr"])
+        self.assertEqual(len(optimizer.state), len(resumed_optimizer.state))
+        for (_, state), (_, resumed_state) in zip(
+            optimizer.state.items(), resumed_optimizer.state.items()
+        ):
+            for key, value in state.items():
+                if torch.is_tensor(value):
+                    torch.testing.assert_close(value, resumed_state[key], rtol=0, atol=0)
+                else:
+                    self.assertEqual(value, resumed_state[key])
+
+    def test_step_lr_resume_matches_continuous_training(self):
+        self._verify_resume_equivalence("step")
+
+    def test_plateau_resume_matches_continuous_training(self):
+        self._verify_resume_equivalence("plateau")
+
+    def test_legacy_checkpoint_without_scheduler_state(self):
+        parameter = torch.nn.Parameter(torch.tensor([1.0]))
+        optimizer = torch.optim.SGD([parameter], lr=0.1)
+        scheduler = torch.optim.lr_scheduler.StepLR(optimizer, step_size=2, gamma=0.1)
+        restore_training_state({"epoch": 4}, optimizer, scheduler, epoch=4)
+        self.assertEqual(scheduler.last_epoch, 4)
+        self.assertAlmostEqual(optimizer.param_groups[0]["lr"], 0.001)
+
+        plateau = torch.optim.lr_scheduler.ReduceLROnPlateau(optimizer, mode="min")
+        restore_training_state({"epoch": 4}, optimizer, plateau, epoch=4)
+        self.assertEqual(plateau.best, float("inf"))
+        self.assertEqual(plateau.num_bad_epochs, 0)
+
+    def test_stage1_transfer_allows_only_new_stage2_layers(self):
+        source = torch.nn.ModuleDict({
+            "SFE": torch.nn.Linear(3, 2),
+            "LFE_HSI": torch.nn.Linear(3, 2),
+            "LFE_PAN": torch.nn.Linear(3, 2),
+        })
+        target = torch.nn.ModuleDict({
+            "SFE": torch.nn.Linear(3, 2),
+            "LFE_HSI": torch.nn.Linear(3, 2),
+            "LFE_PAN": torch.nn.Linear(3, 2),
+            "MHFSA": torch.nn.Linear(3, 2),
+        })
+        result = load_for_training(
+            target, source.state_dict(), {"model": "HSIT"}, reset_epoch=True
+        )
+        self.assertEqual(set(result.missing_keys), {"MHFSA.weight", "MHFSA.bias"})
+        self.assertEqual(result.unexpected_keys, [])
+        for key, value in source.state_dict().items():
+            torch.testing.assert_close(value, target.state_dict()[key])
+
+        missing_backbone = copy.deepcopy(source.state_dict())
+        del missing_backbone["SFE.weight"]
+        with self.assertRaises(ValueError):
+            load_for_training(target, missing_backbone, {"model": "HSIT"}, reset_epoch=True)
+        unexpected = dict(source.state_dict(), unexpected=torch.ones(1))
+        with self.assertRaises(ValueError):
+            load_for_training(target, unexpected, {"model": "HSIT"}, reset_epoch=True)
 
 class MetricTests(unittest.TestCase):
     def test_ergas_and_psnr(self):
