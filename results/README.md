@@ -3,7 +3,7 @@
 - [experiment_metrics.csv](experiment_metrics.csv)는 9개 검증 결과다. 원본 JSON 8개를 사용했다. Botswana Stage 2 v2는 7회차 보고서와 기존 정리 수치다. 이 행에서 ERGAS는 보고서에서 약 0.45로 확인되며 추가 자릿수 0.455는 기존 정리 수치를 보존했다.
 - [recorded_metrics.json](recorded_metrics.json)과 [experiment_metadata.json](experiment_metadata.json)은 지표, 출처 해시, 설정과 실행 근거를 담는다. `null`은 확인 범위 밖의 값이다. Chikusei Stage 2 로컬·서버 지표와 Botswana Stage 1 원본·입력 지표는 각각 동일하여 한 번씩 집계했다.
 - [checkpoint_inventory.json](checkpoint_inventory.json)은 가중치 16개의 크기와 검사한 ZIP 메타데이터를 담는다. Pavia Stage 1의 best와 backup은 SHA-256이 같다. Chikusei 서버 4개 파일은 ZIP을 열 수 없어 체크포인트 로딩에 사용하지 않았다.
-- [spatial_overlap.json](spatial_overlap.json)은 보존 분할의 교차 영역이다. [chikusei_stage3_validation.csv](chikusei_stage3_validation.csv)는 서버 로그의 실제 base 검증 PSNR과 같은 epoch의 학습률이다. 논문의 수치와 합성 입력의 테스트 결과는 검증 성능 집계에서 제외한다.
+- [spatial_overlap.json](spatial_overlap.json)은 보존 분할의 교차 영역이다. [chikusei_stage3_validation.csv](chikusei_stage3_validation.csv)는 서버 로그의 검증 PSNR·학습률과 같은 epoch의 TensorBoard 학습·검증 손실을 담는다. 로그와 TensorBoard의 300개 PSNR이 로그 반올림 오차 내에서 일치함을 확인했다. 논문의 수치와 합성 입력의 테스트 결과는 검증 성능 집계에서 제외한다.
 
 ```console
 python -m tools.summarize_experiment_metrics

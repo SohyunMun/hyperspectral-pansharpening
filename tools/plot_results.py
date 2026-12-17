@@ -74,7 +74,10 @@ def plot_botswana(rows, output):
 
 
 def plot_chikusei(rows, output):
-    figure, ax = plt.subplots(figsize=(8.6, 3.6), layout="constrained")
+    figure, (ax, loss_ax, lr_ax) = plt.subplots(
+        3, 1, figsize=(8.6, 7.8), sharex=True, layout="constrained",
+        gridspec_kw={"height_ratios": (2, 1.5, 1)},
+    )
     epoch = [int(row["epoch"]) for row in rows]
     psnr = [float(row["psnr"]) for row in rows]
     ax.plot(epoch, psnr, color=PALETTE["Chikusei"], label="3단계 서버 검증")
@@ -83,9 +86,19 @@ def plot_chikusei(rows, output):
     ax.scatter(best_epoch, best, color=PALETTE["Chikusei"])
     ax.annotate(f"{best:.2f} dB · {best_epoch} 에폭", (best_epoch, best),
                 xytext=(-12, -25), textcoords="offset points", ha="right")
-    ax.set(title="Chikusei 3단계 검증 곡선", xlabel="에폭", ylabel="검증 PSNR (dB)")
+    ax.set_title("Chikusei 3단계 학습과 검증", fontweight="bold")
+    ax.set_ylabel("검증 PSNR (dB)")
     ax.legend(frameon=False)
-    polish(ax)
+    loss_ax.plot(epoch, [float(row["train_loss"]) for row in rows], color="#896749",
+                 label="학습 손실 · 검증 에폭에서 추출")
+    loss_ax.plot(epoch, [float(row["validation_loss"]) for row in rows], color="#416d8b",
+                 label="검증 손실")
+    loss_ax.set_ylabel("손실")
+    loss_ax.legend(frameon=False)
+    lr_ax.plot(epoch, [float(row["learning_rate"]) * 1e6 for row in rows], color="#63696d")
+    lr_ax.set(xlabel="에폭", ylabel="학습률 (×10^-6)", ylim=(0, 6))
+    for panel in (ax, loss_ax, lr_ax):
+        polish(panel)
     figure.savefig(output / "chikusei_stage3_validation.png", dpi=165)
     plt.close(figure)
 
