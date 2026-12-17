@@ -1,0 +1,10 @@
+id,dataset,stage,version,loss,cc,sam,rmse,ergas,psnr,mae,ergas_version,source_type,source
+pavia-stage1,Pavia,1,,0.05072368122637272,0.9709672331809998,6.5948991775512695,0.018889382481575012,1.0150288343429565,34.237701416015625,,,original_json,Experiments/HSIT_PRE/pavia_dataset/N_modules(4)/best_metrics_pavia.json
+pavia-stage2,Pavia,2,,0.04981565289199352,0.9739235043525696,6.766246318817139,0.01779530569911003,0.9704657793045044,34.517818450927734,,,original_json,Experiments/HSIT/pavia_dataset/N_modules(4)/best_metrics.json
+botswana-stage1,Botswana,1,,0.007795441945615623,0.9607946276664734,2.1888809204101562,0.012477727606892586,0.44802433252334595,31.16327667236328,,legacy_reported,original_json,Experiments/HSIT_PRE/botswana4_dataset/N_modules(4)/best_metrics.json
+botswana-stage2-v2,Botswana,2,v2,,0.9638,2.0194,0.01158,0.455,31.82,,legacy_reported,weekly_report_and_research_summary,주간연구보고서 7회차 및 기존 정리 수치
+botswana-stage2-v3,Botswana,2,v3,0.006218620975102697,0.9717857837677002,1.7759640216827393,0.010011034086346626,1.5543797016143799,32.94978332519531,,linear,original_json,Experiments/HSIT_v3/botswana4_dataset/N_modules(8)/best_metrics.json
+botswana-stage3-v4,Botswana,3,v4,0.006143774670947876,0.9720713496208191,1.761997938156128,0.009907577186822891,1.5260919332504272,33.06139373779297,,linear,original_json,Experiments/HSIT_v4/botswana4_dataset/N_modules(8)/best_metrics.json
+chikusei-stage1,Chikusei,1,,0.01750476125086988,0.9661433100700378,2.586825370788574,0.022082502022385597,3.438659429550171,34.96234130859375,,linear_reported,original_json,Experiments/HSIT_PRE_chikusei/chikusei_dataset/N_modules(4)/best_metrics_pre.json
+chikusei-stage2,Chikusei,2,,0.016960057820523938,0.9682899713516235,2.3000290393829346,0.022476382553577423,3.0390734672546387,35.984344482421875,,linear_reported,original_json,Experiments/HSIT_chikusei/chikusei_dataset/N_modules(8)/best_metrics.json
+chikusei-stage3-v4,Chikusei,3,v4,0.020650807047082533,0.9569257497787476,2.680081605911255,0.026465853676199913,3.444549560546875,34.609596252441406,,linear,original_json,서버/N_modules(8)/best_metrics.json

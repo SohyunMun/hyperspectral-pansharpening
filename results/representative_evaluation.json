@@ -1,0 +1,70 @@
+[
+  {
+    "id": "pavia-stage1",
+    "validation_patch_count": 5,
+    "saved_prediction_patch_count": 5,
+    "common_patch_count": 5,
+    "patch": "pavia_08",
+    "data_range": 1,
+    "beta": 4,
+    "device": "cuda",
+    "reference_shape": [
+      1,
+      102,
+      160,
+      160
+    ],
+    "checkpoint_epoch": null,
+    "standard": {
+      "cc": 0.9751002269043241,
+      "sam": 7.507264793045823,
+      "rmse": 0.0094065873163296,
+      "mae": 0.0046033947363183355,
+      "ergas": 4.927668982039681,
+      "psnr": 40.53135817652746
+    },
+    "saved_prediction_mae_in_digital_values": 0.11701057106256485,
+    "saved_prediction_match_fraction": 0.8831644654273987,
+    "saved_prediction_historical": {
+      "cc": 0.9751012921333313,
+      "sam": 7.508084774017334,
+      "rmse": 0.013662713579833508,
+      "ergas": 4.927768707275391,
+      "psnr": 33.636138916015625
+    }
+  },
+  {
+    "id": "botswana-stage2-v3",
+    "validation_patch_count": 28,
+    "saved_prediction_patch_count": 28,
+    "common_patch_count": 28,
+    "patch": "botswana4_131",
+    "data_range": 1,
+    "beta": 4,
+    "device": "cuda",
+    "reference_shape": [
+      1,
+      145,
+      120,
+      120
+    ],
+    "checkpoint_epoch": 9800,
+    "standard": {
+      "cc": 0.9687080907775734,
+      "sam": 1.292440414183778,
+      "rmse": 0.007895676544744063,
+      "mae": 0.005109380853627132,
+      "ergas": 1.0800698429188014,
+      "psnr": 42.052213026702816
+    },
+    "saved_prediction_mae_in_digital_values": 0.146553635597229,
+    "saved_prediction_match_fraction": 0.8534774780273438,
+    "saved_prediction_historical": {
+      "cc": 0.9686964154243469,
+      "sam": 1.2923645973205566,
+      "rmse": 0.008275576867163181,
+      "ergas": 1.0803415775299072,
+      "psnr": 34.315677642822266
+    }
+  }
+]

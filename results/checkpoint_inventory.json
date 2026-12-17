@@ -1,0 +1,116 @@
+[
+  {
+    "file": "Experiments/HSIT/pavia_dataset/N_modules(4)/best_model.pth",
+    "bytes": 669946208,
+    "epoch": 6140,
+    "best_psnr": 34.517818450927734,
+    "format": "model_state_dict",
+    "members": 998
+  },
+  {
+    "file": "Experiments/HSIT/pavia_dataset/N_modules(4)/checkpoint_latest.pth",
+    "bytes": 669953194,
+    "epoch": 8510,
+    "best_psnr": 34.517818450927734,
+    "format": "model_state_dict",
+    "members": 998
+  },
+  {
+    "file": "Experiments/HSIT_PRE/botswana4_dataset/N_modules(4)/best_model.pth",
+    "bytes": 314156514,
+    "epoch": 2460,
+    "best_psnr": 31.16327667236328,
+    "format": "model_state_dict",
+    "members": 552
+  },
+  {
+    "file": "Experiments/HSIT_PRE/botswana4_dataset/N_modules(4)/checkpoint_latest.pth",
+    "bytes": 314160378,
+    "epoch": 10000,
+    "best_psnr": 31.16327667236328,
+    "format": "model_state_dict",
+    "members": 552
+  },
+  {
+    "file": "Experiments/HSIT_PRE/pavia_dataset/N_modules(4)/best_model.pth",
+    "bytes": 103099810,
+    "sha256": "a8d735609c0dea8680af7a6c2201dbbf684ff8167f88e6a9a6d3ba196838f458",
+    "format": "weights_or_other",
+    "members": 168
+  },
+  {
+    "file": "Experiments/HSIT_PRE/pavia_dataset/N_modules(4)/stage1_backup.pth",
+    "bytes": 103099810,
+    "sha256": "a8d735609c0dea8680af7a6c2201dbbf684ff8167f88e6a9a6d3ba196838f458",
+    "format": "weights_or_other",
+    "members": 168
+  },
+  {
+    "file": "Experiments/HSIT_PRE_chikusei/chikusei_dataset/N_modules(4)/best_model_pre.pth",
+    "bytes": 312224162,
+    "epoch": 320,
+    "best_psnr": 34.96234130859375,
+    "format": "model_state_dict",
+    "members": 552
+  },
+  {
+    "file": "Experiments/HSIT_PRE_chikusei/chikusei_dataset/N_modules(4)/checkpoint_latest.pth",
+    "bytes": 312228090,
+    "epoch": 362,
+    "best_psnr": 34.96234130859375,
+    "format": "model_state_dict",
+    "members": 552
+  },
+  {
+    "file": "Experiments/HSIT_v3/botswana4_dataset/N_modules(8)/best_model.pth",
+    "bytes": 646631968,
+    "epoch": 9800,
+    "best_psnr": 32.94978332519531,
+    "format": "model_state_dict",
+    "members": 998
+  },
+  {
+    "file": "Experiments/HSIT_v3/botswana4_dataset/N_modules(8)/checkpoint_latest.pth",
+    "bytes": 646638954,
+    "epoch": 10000,
+    "best_psnr": 32.94978332519531,
+    "format": "model_state_dict",
+    "members": 998
+  },
+  {
+    "file": "Experiments/HSIT_v4/botswana4_dataset/N_modules(8)/best_model.pth",
+    "bytes": 646631776,
+    "epoch": 40,
+    "best_psnr": 33.06139373779297,
+    "format": "model_state_dict",
+    "members": 998
+  },
+  {
+    "file": "Experiments/HSIT_v4/botswana4_dataset/N_modules(8)/checkpoint_latest.pth",
+    "bytes": 646638762,
+    "epoch": 1741,
+    "best_psnr": 33.06139373779297,
+    "format": "model_state_dict",
+    "members": 998
+  },
+  {
+    "file": "서버/Hist_chikuseichikusei_datasetN_modules(8)/best_model.pth",
+    "bytes": 875036672,
+    "error": "BadZipFile"
+  },
+  {
+    "file": "서버/Hist_chikuseichikusei_datasetN_modules(8)/checkpoint_latest.pth",
+    "bytes": 864026624,
+    "error": "BadZipFile"
+  },
+  {
+    "file": "서버/N_modules(8)/best_model.pth",
+    "bytes": 927203328,
+    "error": "BadZipFile"
+  },
+  {
+    "file": "서버/N_modules(8)/checkpoint_latest.pth",
+    "bytes": 926154752,
+    "error": "BadZipFile"
+  }
+]
