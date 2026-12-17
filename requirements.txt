@@ -1,0 +1,8 @@
+# 먼저 README에 나온 CPU 또는 CUDA PyTorch/Torchvision 조합을 설치합니다.
+numpy==1.26.4
+scipy==1.17.1
+h5py>=3.10,<4
+opencv-python-headless==4.11.0.86
+matplotlib>=3.8,<4
+tensorboard>=2.16,<3
+kornia==0.5.2

@@ -1,0 +1,491 @@
+"""
+HyperTransformer 통합 학습 스크립트 v3
+사용법:
+  # Stage 2 재학습 (Stage 1 가중치 이어받기, epoch 1부터 재시작)
+  python train.py --config configs/config_HIST_v3.json --resume Experiments/HSIT_PRE/botswana4_dataset/N_modules(4)/best_model.pth --reset_epoch
+
+  # 중단 후 재개 (epoch 카운터 포함)
+  python train.py --config configs/config_HIST_v3.json --resume Experiments/HSIT_v3/botswana4_dataset/N_modules(8)/checkpoint_latest.pth
+"""
+
+import os
+import sys
+import argparse
+import json
+import shutil
+import time
+import warnings
+from datetime import timedelta
+
+import numpy as np
+import torch
+import torch.nn as nn
+import torch.optim as optim
+import torch.utils.data as data
+import torchvision
+import torch.nn.functional as F
+from torch.autograd import Variable
+from torch.utils.tensorboard import SummaryWriter
+from scipy.io import savemat
+
+from dataloaders.HSI_datasets import *
+from utils.helpers import initialize_weights_new, make_patches
+from models.models import MODELS
+from utils.metrics import cross_correlation, SAM, RMSE, ERGAS, PSNR
+from utils.vgg_perceptual_loss import VGGPerceptualLoss, VGG19
+from utils.spatial_loss import Spatial_Loss
+from utils.checkpoints import load_for_training, read_checkpoint, restore_training_state
+from utils.training import (load_config, normalized_reconstruction, require_finite_loss,
+                            validate_vgg_slices, vgg_rgb)
+
+warnings.filterwarnings('ignore', message="reduction='elementwise_mean' is deprecated")
+warnings.filterwarnings('ignore', category=UserWarning, module='torch.optim.lr_scheduler')
+
+__dataset__ = {
+    "pavia_dataset":     pavia_dataset,
+    "botswana_dataset":  botswana_dataset,
+    "chikusei_dataset":  chikusei_dataset,
+    "botswana4_dataset": botswana4_dataset,
+}
+
+# ──────────────────────────────────────────────
+# 유틸
+# ──────────────────────────────────────────────
+
+def ensure_dir(path):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+
+
+def fmt_time(seconds):
+    if seconds < 60:    return f"{int(seconds)}s"
+    if seconds < 3600:  return f"{int(seconds//60)}m {int(seconds%60)}s"
+    if seconds < 86400: return f"{int(seconds//3600)}h {int((seconds%3600)//60)}m"
+    return f"{int(seconds//86400)}d {int((seconds%86400)//3600)}h {int((seconds%3600)//60)}m"
+
+
+# ──────────────────────────────────────────────
+# ERGAS는 utils.metrics의 1/beta 구현을 사용합니다.
+# 공식: 100/beta * sqrt(1/N * sum((rmse_k/mu_k)^2))
+# 공식 upstream 구현의 계수는 100/beta**2입니다.
+# ──────────────────────────────────────────────
+
+# ──────────────────────────────────────────────
+# [변경 2] Backbone freeze / unfreeze
+# SFE, LFE_HSI, LFE_PAN 은 Stage1에서 이미 학습된 레이어
+# Stage2 초반 MHFSA 가중치가 불안정할 때 backbone을 보호
+# ──────────────────────────────────────────────
+
+BACKBONE_KEYS = ('SFE', 'LFE_HSI', 'LFE_PAN')
+
+
+def set_backbone_grad(model, requires_grad: bool):
+    frozen = unfrozen = 0
+    for name, param in model.named_parameters():
+        if name.removeprefix("module.").split(".")[0] in BACKBONE_KEYS:
+            param.requires_grad = requires_grad
+            if requires_grad:
+                unfrozen += 1
+            else:
+                frozen += 1
+    if requires_grad:
+        print(f"  ✓ backbone 동결 해제: {unfrozen}개 파라미터 학습 재개")
+    else:
+        print(f"  ✓ backbone 동결: {frozen}개 파라미터 고정 (MHFSA만 학습)")
+
+
+def count_trainable(model):
+    return sum(p.numel() for p in model.parameters() if p.requires_grad)
+
+
+# ──────────────────────────────────────────────
+# 체크포인트 저장
+# ──────────────────────────────────────────────
+
+def save_checkpoint(epoch, model, optimizer, scheduler, best_psnr, is_best, path):
+    ckpt = {
+        'epoch':                epoch,
+        'model_state_dict':     model.state_dict(),
+        'optimizer_state_dict': optimizer.state_dict(),
+        'scheduler_state_dict': scheduler.state_dict(),
+        'best_psnr':            best_psnr,
+    }
+    latest_path = os.path.join(path, 'checkpoint_latest.pth')
+    torch.save(ckpt, latest_path)
+
+    if is_best:
+        best_path = os.path.join(path, 'best_model.pth')
+        torch.save(ckpt, best_path)
+        print(f"  ✓ Best model 저장 (PSNR: {best_psnr:.4f} dB) → {best_path}")
+
+
+# ──────────────────────────────────────────────
+# 체크포인트 로드
+# ──────────────────────────────────────────────
+
+def load_checkpoint(resume_path, model, optimizer, scheduler, config, reset_epoch=False):
+    print(f"\n체크포인트 로드: {resume_path}")
+    raw = read_checkpoint(resume_path)
+
+    if isinstance(raw, dict) and 'model_state_dict' in raw:
+        start_epoch = raw.get('epoch', 0) + 1
+        best_psnr   = raw.get('best_psnr', 0.0)
+        resume_type = 'full'
+    else:
+        start_epoch = 1
+        best_psnr   = 0.0
+        resume_type = 'weights_only'
+
+    missing, unexpected = load_for_training(model, raw, config, reset_epoch=reset_epoch)
+    print(f"  로드 완료: missing={len(missing)}개, unexpected={len(unexpected)}개")
+
+    if reset_epoch:
+        start_epoch, best_psnr = 1, 0.0
+    elif resume_type == "full":
+        restore_training_state(raw, optimizer, scheduler, start_epoch - 1)
+
+    print(f"  재개 epoch: {start_epoch}  |  Best PSNR: {best_psnr:.4f}")
+    return start_epoch, best_psnr
+
+
+# ──────────────────────────────────────────────
+# 학습 루프
+# ──────────────────────────────────────────────
+
+def train_one_epoch(epoch, model, train_loader, optimizer, criterion,
+                    config, vggnet, Spatial_loss, writer):
+    ds_cfg = config[config["train_dataset"]]
+    model.train()
+    optimizer.zero_grad()
+    total_loss = 0.0
+    t0 = time.time()
+
+    for i, batch in enumerate(train_loader):
+        _, MS, PAN, ref = batch
+
+        if config["trainer"]["is_small_patch_train"]:
+            MS,  _ = make_patches(MS,  patch_size=config["trainer"]["patch_size"])
+            PAN, _ = make_patches(PAN, patch_size=config["trainer"]["patch_size"])
+            ref, _ = make_patches(ref, patch_size=config["trainer"]["patch_size"])
+
+        MS  = Variable(MS.float().cuda())
+        PAN = Variable(PAN.float().cuda())
+        out     = model(MS, PAN)
+        outputs = out["pred"]
+
+        target = ref.to(device=outputs.device, dtype=outputs.dtype)
+        if ds_cfg["Normalized_L1"]:
+            loss = normalized_reconstruction(criterion, outputs, target)
+        else:
+            loss = criterion(outputs, target)
+
+        if ds_cfg["VGG_Loss"]:
+            pred_rgb = vgg_rgb(outputs, ds_cfg)
+            ref_rgb = vgg_rgb(target, ds_cfg)
+            loss += ds_cfg["VGG_Loss_F"] * VGGPerceptualLoss(pred_rgb, ref_rgb, vggnet)
+
+        if ds_cfg["Transfer_Periferal_Loss"]:
+            loss += ds_cfg["Transfer_Periferal_Loss_F"] * out["tp_loss"].mean()
+
+        if ds_cfg["Spatial_Loss"]:
+            loss += ds_cfg["Spatial_Loss_F"] * Spatial_loss(target, outputs)
+
+        if ds_cfg["multi_scale_loss"]:
+            f = ds_cfg["multi_scale_loss_F"]
+            loss += f     * criterion(target, out["x13"])
+            loss += 2 * f * criterion(target, out["x23"])
+
+        require_finite_loss(loss, epoch, i + 1)
+        loss.backward()
+
+        if (i + 1) % config["trainer"]["iter_size"] == 0 or i == len(train_loader) - 1:
+            optimizer.step()
+            optimizer.zero_grad()
+
+        total_loss += loss.item()
+
+        n = len(train_loader)
+        if (i + 1) % max(1, n // 4) == 0 or i == n - 1:
+            elapsed = time.time() - t0
+            eta = elapsed / (i + 1) * (n - i - 1)
+            print(f"  [{i+1:3d}/{n}] Loss: {loss.item():.5f} | "
+                  f"경과: {fmt_time(elapsed)} | ETA: {fmt_time(eta)}")
+
+    avg_loss = total_loss / len(train_loader)
+    writer.add_scalar('Loss/train', avg_loss, epoch)
+    return avg_loss, time.time() - t0
+
+
+# ──────────────────────────────────────────────
+# 검증 루프 (ERGAS 사용)
+# ──────────────────────────────────────────────
+
+def validate(epoch, model, test_loader, criterion, config, writer):
+    ds_cfg = config[config["train_dataset"]]
+    model.eval()
+    cc = sam = rmse = ergas = psnr = test_loss = 0.0
+    pred_dic = {}
+    t0 = time.time()
+
+    with torch.no_grad():
+        for batch in test_loader:
+            img_dict, MS, PAN, ref = batch
+
+            if config["trainer"]["is_small_patch_train"]:
+                MS,  uf = make_patches(MS,  patch_size=config["trainer"]["patch_size"])
+                PAN, _  = make_patches(PAN, patch_size=config["trainer"]["patch_size"])
+                ref, _  = make_patches(ref, patch_size=config["trainer"]["patch_size"])
+
+            MS  = MS.float().cuda()
+            PAN = PAN.float().cuda()
+            ref = ref.float().cuda()
+
+            out     = model(MS, PAN)
+            outputs = out["pred"]
+
+            test_loss += criterion(outputs, ref).item()
+
+            outputs = torch.clamp(outputs, 0, 1)
+            outputs = torch.round(outputs * ds_cfg["max_value"])
+            ref_r   = torch.round(ref * ds_cfg["max_value"])
+
+            key = img_dict["imgs"][0].split("/")[-1][:-4] + "_pred"
+            pred_dic[key] = outputs.squeeze(0).permute(1, 2, 0).cpu().numpy()
+
+            cc    += cross_correlation(outputs, ref_r)
+            sam   += SAM(outputs, ref_r)
+            rmse  += RMSE(outputs / torch.max(ref_r), ref_r / torch.max(ref_r))
+
+            beta   = torch.tensor(ds_cfg["HR_size"] / ds_cfg["LR_size"]).cuda()
+            # ★ [변경 1] 버그 수정된 ERGAS 사용
+            ergas += ERGAS(outputs, ref_r, beta)
+            psnr  += PSNR(outputs, ref_r)
+
+    n = len(test_loader)
+    metrics = {
+        "loss":  float(test_loss / n),
+        "cc":    float(cc / n),
+        "sam":   float(sam / n),
+        "rmse":  float(rmse / n),
+        "ergas": float(ergas / n),
+        "psnr":  float(psnr / n),
+    }
+
+    for k, v in metrics.items():
+        if k != "loss":
+            writer.add_scalar(f'Test_Metrics/{k.upper()}', v, epoch)
+    writer.add_scalar('Loss/test', metrics["loss"], epoch)
+
+    return metrics, pred_dic, time.time() - t0
+
+
+# ──────────────────────────────────────────────
+# 메인
+# ──────────────────────────────────────────────
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description='HyperTransformer 통합 학습 v3')
+    parser.add_argument('-c', '--config',  default='configs/config_HIST_v3.json', type=str)
+    parser.add_argument('-r', '--resume',  default=None, type=str)
+    parser.add_argument('--reset_epoch', action='store_true',
+                        help='Stage1→Stage2 전환 시 epoch 카운터를 1로 리셋')
+    parser.add_argument("--data-dir", help="train.txt / val.txt가 있는 데이터 경로")
+    parser.add_argument("--output-dir", help="기본 Experiments 경로 대신 사용할 실행 경로")
+    args = parser.parse_args()
+
+    config = load_config(args.config, args.data_dir)
+    torch.backends.cudnn.benchmark = True
+    np.random.seed(42)
+    torch.manual_seed(42)
+
+    ds_key = config["train_dataset"]
+    ds_cfg = config[ds_key]
+
+    # freeze_backbone_epochs: config에 없으면 0 (동결 없음)
+    FREEZE_EPOCHS = config["trainer"].get("freeze_backbone_epochs", 0)
+
+    print("\n설정 검증 중...")
+    validate_vgg_slices(config, ds_key)
+
+    if not torch.cuda.is_available():
+        raise RuntimeError("이 학습 스크립트는 CUDA 장치가 필요합니다.")
+    model = MODELS[config["model"]](config)
+    n_gpu = torch.cuda.device_count()
+    if n_gpu > 1:
+        print(f"Multi-GPU ({n_gpu}개)")
+        model = nn.DataParallel(model).cuda()
+    else:
+        print("Single GPU")
+        model.cuda()
+
+    optimizer = optim.Adam(
+        model.parameters(),
+        lr=config["optimizer"]["args"]["lr"],
+        weight_decay=config["optimizer"]["args"]["weight_decay"]
+    )
+
+    sched_type = config["optimizer"].get("scheduler", "StepLR")
+    if sched_type == "ReduceLROnPlateau":
+        scheduler = optim.lr_scheduler.ReduceLROnPlateau(
+            optimizer, mode='max',
+            factor=config["optimizer"].get("factor", 0.5),
+            patience=config["optimizer"].get("patience", 100),
+            min_lr=config["optimizer"].get("min_lr", 1e-8),
+        )
+    else:
+        scheduler = optim.lr_scheduler.StepLR(
+            optimizer,
+            step_size=config["optimizer"]["step_size"],
+            gamma=config["optimizer"]["gamma"]
+        )
+
+    if args.resume:
+        start_epoch, best_psnr = load_checkpoint(
+            args.resume, model, optimizer, scheduler, config, reset_epoch=args.reset_epoch
+        )
+        if args.reset_epoch:
+            print(f"  --reset_epoch 적용: epoch → 1, best_psnr → 0.0")
+            start_epoch = 1
+            best_psnr   = 0.0
+
+            # ★ [변경 2] Stage2 시작 시 backbone 동결
+            if FREEZE_EPOCHS > 0:
+                print(f"\n  처음 {FREEZE_EPOCHS} epoch: backbone(SFE/LFE) 동결")
+                set_backbone_grad(model, False)
+                print(f"  학습 파라미터 수: {count_trainable(model):,}개 (MHFSA만)")
+        else:
+            # 재개 시: 현재 epoch 기준으로 동결 상태 복원
+            if FREEZE_EPOCHS > 0 and start_epoch <= FREEZE_EPOCHS:
+                print(f"\n  현재 epoch({start_epoch}) ≤ freeze_epochs({FREEZE_EPOCHS}): backbone 동결 유지")
+                set_backbone_grad(model, False)
+    else:
+        initialize_weights_new(model)
+        start_epoch = 1
+        best_psnr   = 0.0
+        print("가중치 랜덤 초기화")
+        if FREEZE_EPOCHS > 0:
+            set_backbone_grad(model, False)
+
+    train_loader = data.DataLoader(
+        __dataset__[ds_key](config, is_train=True, want_DHP_MS_HR=config["is_DHP_MS"]),
+        batch_size=config["train_batch_size"],
+        num_workers=config["num_workers"],
+        shuffle=True,
+        pin_memory=True,
+    )
+    test_loader = data.DataLoader(
+        __dataset__[ds_key](config, is_train=False, want_DHP_MS_HR=config["is_DHP_MS"]),
+        batch_size=config["val_batch_size"],
+        num_workers=config["num_workers"],
+        shuffle=False,
+        pin_memory=True,
+    )
+
+    criterion = torch.nn.L1Loss(reduction='mean') \
+                if ds_cfg["loss_type"] == "L1" \
+                else torch.nn.MSELoss(reduction='mean')
+
+    vggnet = None
+    if ds_cfg["VGG_Loss"]:
+        vggnet = torch.nn.DataParallel(VGG19()).cuda()
+
+    Spatial_loss = None
+    if ds_cfg["Spatial_Loss"]:
+        Spatial_loss = Spatial_Loss(in_channels=ds_cfg["spectral_bands"]).cuda()
+
+    PATH = args.output_dir or f"./Experiments/{config['experim_name']}/{ds_key}/N_modules({config['N_modules']})"
+    os.makedirs(PATH, exist_ok=True)
+    writer = SummaryWriter(log_dir=PATH)
+    shutil.copy2(args.config, PATH)
+
+    with open(os.path.join(PATH, "model_summary.txt"), 'w') as f:
+        f.write(str(model))
+
+    total_epochs = config["trainer"]["total_epochs"]
+
+    print(f"\n{'='*65}")
+    print(f"학습 시작: {config['model']} / {ds_key}  [v3]")
+    print(f"  Epoch: {start_epoch} ~ {total_epochs}")
+    print(f"  Train: {len(train_loader.dataset)}개  Val: {len(test_loader.dataset)}개")
+    print(f"  LR: {optimizer.param_groups[0]['lr']:.2e}  Batch: {config['train_batch_size']}")
+    print(f"  Backbone freeze: {FREEZE_EPOCHS} epoch")
+    print(f"  Transfer_Loss_F: {ds_cfg['Transfer_Periferal_Loss_F']}")
+    print(f"  Scheduler: {sched_type}" +
+          (f"  (patience={config['optimizer'].get('patience',100)}, "
+           f"min_lr={config['optimizer'].get('min_lr',1e-8):.0e})"
+           if sched_type == "ReduceLROnPlateau" else
+           f"  (step={config['optimizer']['step_size']}, gamma={config['optimizer']['gamma']})"))
+    print(f"  ERGAS: 1/beta 수정 버전 사용")
+    print(f"  저장 경로: {PATH}")
+    print(f"{'='*65}\n")
+
+    recent_times = []
+
+    for epoch in range(start_epoch, total_epochs + 1):
+
+        # ★ [변경 2] freeze_backbone_epochs 도달 시 backbone 해제
+        if FREEZE_EPOCHS > 0 and epoch == FREEZE_EPOCHS + 1:
+            print(f"\n{'='*65}")
+            print(f"  Epoch {epoch}: backbone 동결 해제 → 전체 파라미터 학습")
+            set_backbone_grad(model, True)
+            print(f"  학습 파라미터 수: {count_trainable(model):,}개 (전체)")
+            print(f"{'='*65}")
+
+        print(f"\n{'='*65}")
+        print(f"Epoch [{epoch}/{total_epochs}]  LR: {optimizer.param_groups[0]['lr']:.2e}"
+              + (f"  [backbone 동결 중]" if FREEZE_EPOCHS > 0 and epoch <= FREEZE_EPOCHS else ""))
+        print(f"{'='*65}")
+
+        t_epoch = time.time()
+
+        avg_loss, train_time = train_one_epoch(
+            epoch, model, train_loader, optimizer, criterion,
+            config, vggnet, Spatial_loss, writer
+        )
+
+        # StepLR은 매 epoch 호출, ReduceLROnPlateau는 검증 후 호출
+        if sched_type != "ReduceLROnPlateau":
+            scheduler.step()
+
+        test_time = 0
+        if epoch % config["trainer"]["test_freq"] == 0:
+            print(f"\n  검증 중...")
+            metrics, pred_dic, test_time = validate(
+                epoch, model, test_loader, criterion, config, writer
+            )
+            print(f"  CC={metrics['cc']:.4f}  SAM={metrics['sam']:.4f}  "
+                  f"RMSE={metrics['rmse']:.5f}  ERGAS={metrics['ergas']:.4f}  "
+                  f"PSNR={metrics['psnr']:.4f} dB")
+
+            if sched_type == "ReduceLROnPlateau":
+                prev_lr = optimizer.param_groups[0]['lr']
+                scheduler.step(metrics["psnr"])
+                new_lr = optimizer.param_groups[0]['lr']
+                if new_lr < prev_lr:
+                    print(f"  ReduceLROnPlateau: LR {prev_lr:.2e} → {new_lr:.2e}")
+
+            is_best = metrics["psnr"] > best_psnr
+            if is_best:
+                best_psnr = metrics["psnr"]
+                with open(os.path.join(PATH, "best_metrics.json"), "w") as f:
+                    json.dump(metrics, f, indent=2)
+                savemat(os.path.join(PATH, "final_prediction.mat"), pred_dic)
+
+            save_checkpoint(epoch, model, optimizer, scheduler, best_psnr, is_best, PATH)
+        else:
+            save_checkpoint(epoch, model, optimizer, scheduler, best_psnr, False, PATH)
+
+        epoch_time = time.time() - t_epoch
+        recent_times.append(epoch_time)
+        avg_t = np.mean(recent_times[-20:])
+        eta   = avg_t * (total_epochs - epoch)
+
+        print(f"\n  Epoch 시간: {fmt_time(epoch_time)} "
+              f"(학습: {fmt_time(train_time)}, 검증: {fmt_time(test_time)})")
+        print(f"  진행: {epoch}/{total_epochs} ({epoch/total_epochs*100:.1f}%)  "
+              f"ETA: {fmt_time(eta)}")
+        print(f"  Best PSNR: {best_psnr:.4f} dB")
+
+    print(f"\n{'='*65}")
+    print(f"학습 완료! Best PSNR: {best_psnr:.4f} dB")
+    print(f"{'='*65}\n")
+    writer.close()
